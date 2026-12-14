@@ -78,7 +78,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
 <div id="list" hidden></div>
 <div id="act" hidden><button id="bi" style="background:#4CAF50">Kamu Menerima</button><button id="bo" style="background:#EF5350">Kamu Membayar</button></div>
 <div id="tot" hidden><div class="g">Total Menerima<b id="ti"></b></div><div class="r">Total Membayar<b id="to"></b></div><div>Saldo<b id="ts"></b></div></div>
-<input type="file" id="fi" accept=".json,application/json" hidden>
+<input type="file" id="fi" hidden>
 
 <script>
 window.addEventListener('error',function(e){var l=document.getElementById('login'),m=document.getElementById('lmsg');if(l&&m){l.hidden=false;m.textContent='Terjadi kesalahan: '+e.message}});
@@ -239,21 +239,67 @@ function calc(){const D=[100000,50000,20000,10000,5000,2000,1000,500,200,100],to
  modal('Kalkulator Kas',h('div',{},h('small',{},'Isi jumlah lembar atau keping'),ins.map(([v,i])=>h('div',{class:'dn'},h('span',{},rp(v)),i)),h('p',{},'Total ',tot)),
   [['Reset',()=>{ins.forEach(([,i])=>i.value='');upd();return false}],['Tutup',null,'p']])}
 
-/* ---------- pengaturan & cadangan ---------- */
+/* ---------- pengaturan ---------- */
 function settings(){const s=h('select',{},h('option',{value:'auto'},'Otomatis (ikut HP)'),h('option',{value:'light'},'Terang'),h('option',{value:'dark'},'Gelap'));s.value=LS.get('theme')||'auto';
  modal('Pengaturan',h('div',{},h('p',{},h('b',{},ME.displayName||''),h('small',{},ME.email)),lab('Tema'),s),[['Tutup'],['Simpan',()=>{LS.set('theme',s.value);applyTheme()},'p']])}
+
+/* ---------- cadangan: format .db (sama dengan aplikasi Buku Kas Android) ---------- */
+const DB_SCHEMA=["CREATE TABLE `CurrencyNotes` (`_id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `denomination` REAL NOT NULL, `country` TEXT, `show` TEXT)",
+ "CREATE TABLE `accounts` (`_id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL)",
+ "CREATE TABLE android_metadata (locale TEXT)",
+ "CREATE TABLE `cashTransaction` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `date` INTEGER NOT NULL, `cash_out` REAL NOT NULL, `cash_in` REAL NOT NULL, `balance` REAL NOT NULL, `notes` TEXT, `description` TEXT, `bill` TEXT, `bill2` TEXT, `bill3` TEXT, `accounts` TEXT, `isDeleted` INTEGER NOT NULL, `deletedDate` INTEGER NOT NULL, `transactionType` INTEGER NOT NULL DEFAULT 2)",
+ "CREATE TABLE `notebook` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `date` INTEGER NOT NULL, `note` TEXT, `completed` TEXT)",
+ "CREATE TABLE room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)"];
+const ID_NOTES=[100000,50000,20000,10000,5000,2000,1000,500,200,100,50];
+let SQLP=null;
+function loadSql(){const loc=f=>'https://cdn.jsdelivr.net/npm/sql.js@1.10.3/dist/'+f;
+ if(window.initSqlJs)return window.initSqlJs({locateFile:loc});
+ return SQLP||(SQLP=new Promise((res,rej)=>{const sc=document.createElement('script');sc.src=loc('sql-wasm.js');
+  sc.onload=()=>window.initSqlJs({locateFile:loc}).then(res,rej);sc.onerror=()=>{SQLP=null;rej(new Error('Gagal memuat pustaka SQLite'))};document.head.append(sc)}))}
 function backupMenu(){const b=h('div',{});const o=modal('Cadangkan dan Pulihkan',b,[['Tutup']]);
- b.append(h('button',{class:'mi',onclick:()=>{o.remove();backup()}},'Cadangkan (unduh file JSON)'),h('button',{class:'mi',onclick:()=>{o.remove();$('#fi').click()}},'Pulihkan dari file JSON'),
-  h('small',{style:'margin-top:8px'},'Data sudah tersimpan di server. File cadangan berguna sebagai arsip pribadi. Pemulihan menambahkan data yang belum ada.'))}
-function backup(){const data={v:2,acc:ACC,tx:TX.map(({i,...r})=>({i,...r})),notes:NOTES};
- const a=h('a',{href:URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'})),download:'bukukas-cadangan.json'});document.body.append(a);a.click();a.remove();toast('Cadangan diunduh')}
-$('#fi').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
- try{const o=JSON.parse(await f.text());if(!Array.isArray(o.tx))throw 0;
-  const ops=[];(o.acc||[]).filter(a=>!ACC.some(x=>x.id===a.id)).forEach(a=>ops.push(b=>b.set(accc().doc(a.id),{name:String(a.name),ord:+a.ord||Date.now()})));
-  o.tx.filter(t=>!TX.some(x=>x.i===t.i)).forEach(({i,...r})=>{const d={title:r.title||'',amount:+r.amount,time:+r.time,acc:r.acc||null,x:r.x||null,from:r.from||null,pair:r.pair||null,del:r.del||null};ops.push(b=>b.set(txc().doc(i),d))});
-  (o.notes||[]).filter(n=>!NOTES.some(x=>x.id===n.id)).forEach(n=>ops.push(b=>b.set(notec().doc(n.id),{title:n.title||'',text:n.text||'',time:+n.time||Date.now()})));
-  await runBatch(ops);toast('Data dipulihkan ('+ops.length+' item)')}
- catch(x){toast('File cadangan tidak valid atau ada data yang ditolak')}};
+ b.append(h('button',{class:'mi',onclick:()=>{o.remove();exportDb()}},'Cadangkan ke file .db'),h('button',{class:'mi',onclick:()=>{o.remove();$('#fi').click()}},'Pulihkan dari file .db'),
+  h('small',{style:'margin-top:8px'},'Formatnya sama dengan file cadangan aplikasi Buku Kas Android. Pemulihan hanya menambahkan data yang belum ada dan tidak menghapus apa pun.'))}
+async function exportDb(){try{
+ toast('Menyiapkan file...');const SQL=await loadSql(),d=new SQL.Database();
+ DB_SCHEMA.forEach(q=>d.run(q));
+ d.run("INSERT INTO android_metadata VALUES('id_ID')");
+ d.run("INSERT INTO room_master_table VALUES(42,'c58e7b94586a1ad48c107c5eafb9d09d')");
+ ID_NOTES.forEach(v=>d.run('INSERT INTO CurrencyNotes(denomination,country,show) VALUES(?,?,?)',[v,'ID','show']));
+ const nm={};ACC.forEach(a=>{nm[a.id]=a.name;d.run('INSERT INTO accounts(name) VALUES(?)',[a.name])});
+ const dflt=(ACC[0]||{}).name||'Utama';
+ TX.slice().sort((a,b)=>a.time-b.time).forEach(t=>{const inn=t.amount>0;
+  d.run('INSERT INTO cashTransaction(date,cash_out,cash_in,balance,notes,description,accounts,isDeleted,deletedDate,transactionType) VALUES(?,?,?,?,?,?,?,?,?,?)',
+   [Math.round(t.time),inn?0:-t.amount,inn?t.amount:0,0,t.title||'','',nm[aid(t)]||dflt,t.del?1:0,t.del?Math.round(t.del):0,inn?1:2])});
+ NOTES.forEach(n=>d.run('INSERT INTO notebook(date,note,completed) VALUES(?,?,?)',[Math.round(n.time),(n.title?n.title+'\n':'')+(n.text||''),'false']));
+ d.run('PRAGMA user_version=6');
+ const bytes=d.export();d.close();
+ const nmf='Bukukas_'+fd(Date.now(),{day:'2-digit',month:'short',year:'numeric'}).replace(/\s+/g,'-')+'.db';
+ const a=h('a',{href:URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'})),download:nmf});document.body.append(a);a.click();a.remove();toast('Cadangan diunduh: '+nmf)
+}catch(e){toast('Gagal membuat cadangan: '+((e&&e.message)||''))}}
+async function importDb(file){let rows;
+ try{const SQL=await loadSql(),d=new SQL.Database(new Uint8Array(await file.arrayBuffer()));
+  const qr=sql=>{const r=d.exec(sql);return r.length?r[0].values.map(v=>Object.fromEntries(r[0].columns.map((c,i)=>[c,v[i]]))):[]};
+  rows={acc:qr('SELECT _id,name FROM accounts'),tx:qr('SELECT id,date,cash_out,cash_in,notes,description,accounts,isDeleted,deletedDate FROM cashTransaction'),nt:[]};
+  try{rows.nt=qr('SELECT id,date,note FROM notebook')}catch(e){}
+  d.close()}catch(e){toast('File bukan cadangan Buku Kas yang valid');return}
+ const key=s=>String(s||'').trim().toLowerCase(),map={},ops=[];let newAcc=0,k=0;
+ ACC.forEach(a=>map[key(a.name)]=a.id);
+ const ensure=(name,idHint)=>{const kk=key(name);if(!kk)return cur;if(!map[kk]){const id=idHint?'db'+idHint:'n'+Date.now().toString(36)+(k++);map[kk]=id;newAcc++;
+   ops.push(b=>b.set(accc().doc(id),{name:String(name).trim(),ord:Date.now()+k}))}return map[kk]};
+ rows.acc.forEach(a=>ensure(a.name,a._id));
+ let nTx=0,nDel=0;
+ rows.tx.forEach(r=>{const id='db'+r.id;if(TX.some(x=>x.i===id))return;
+  const amt=Math.round(r.cash_in>0?r.cash_in:-r.cash_out);if(!amt)return;
+  const title=String(r.notes||r.description||'').trim().replace(/\s*\n\s*/g,' | ').slice(0,300),del=r.isDeleted?(Math.round(r.deletedDate)||Date.now()):null;
+  const data={title,amount:amt,time:Math.round(r.date),acc:ensure(r.accounts),x:null,from:null,pair:null,del};
+  nTx++;if(del)nDel++;ops.push(b=>b.set(txc().doc(id),data))});
+ let nNt=0;rows.nt.forEach(r=>{const id='db'+r.id;if(NOTES.some(x=>x.id===id)||!String(r.note||'').trim())return;
+  const t=String(r.note).split('\n');nNt++;ops.push(b=>b.set(notec().doc(id),{title:t[0].slice(0,80),text:String(r.note),time:Math.round(r.date)||Date.now()}))});
+ if(!ops.length){toast('Tidak ada data baru. Semua isi file sudah ada di aplikasi.');return}
+ modal('Pulihkan dari file .db',h('div',{},h('p',{},'Ditemukan data baru yang akan ditambahkan:'),h('small',{},newAcc+' akun baru'),h('small',{},nTx+' transaksi (termasuk '+nDel+' di Transaksi yang dihapus)'),h('small',{},nNt+' catatan'),
+  h('small',{style:'margin-top:8px'},'Data yang sudah ada tidak diubah atau dihapus. Memulihkan file yang sama dua kali tidak membuat data ganda.')),
+  [['Batal'],['Pulihkan',async()=>{try{await runBatch(ops);toast('Pemulihan selesai')}catch(e){err(e);return false}},'p']])}
+$('#fi').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)importDb(f)};
 
 /* ---------- PDF ---------- */
 function sharePdf(doc,name){const blob=doc.output('blob'),f=new File([blob],name,{type:'application/pdf'});
