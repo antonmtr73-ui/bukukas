@@ -71,7 +71,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   <p id="lmsg">Memuat...</p>
   <button class="b p" id="gl" hidden>Masuk dengan Google</button>
 </div>
-<header id="hd" hidden><button id="hm" aria-label="Menu">&#9776;</button><div id="nm"></div><button id="sb" aria-label="Cari">&#128269;</button><img id="av" alt=""></header>
+<header id="hd" hidden><button id="hm" aria-label="Menu">&#9776;</button><div id="nm"></div><button id="sb" aria-label="Cari">&#128269;</button><button id="pb" aria-label="Laporan PDF">&#128196;</button><img id="av" alt=""></header>
 <div id="fbar" hidden><span id="ft"></span><button id="fx">&#10005;</button></div>
 <div id="chips" hidden></div>
 <div class="nav" id="nav" hidden><button id="pv">&#8249;</button><div class="per" id="per"></div><button id="nx">&#8250;</button></div>
@@ -301,6 +301,22 @@ async function importDb(file){let rows;
   [['Batal'],['Pulihkan',async()=>{try{await runBatch(ops);toast('Pemulihan selesai')}catch(e){err(e);return false}},'p']])}
 $('#fi').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)importDb(f)};
 
+/* ---------- laporan PDF (tombol di header) & reset ---------- */
+function pdfDlg(){const b=h('div',{});const o=modal('Laporan PDF - '+label(),b,[['Batal']]);
+ [['Akun ini ('+accName(cur)+')',()=>pdfReport(false)],['Semua akun',()=>pdfReport(true)]].forEach(([l,f])=>b.append(h('button',{class:'mi',onclick:()=>{o.remove();f()}},l)))}
+function resetAll(){const i=h('input',{placeholder:'Ketik RESET untuk konfirmasi'});
+ modal('Reset semua data',h('div',{},h('p',{},'Semua akun, transaksi (termasuk yang di tempat sampah), dan catatan akan dihapus permanen dari server. Tindakan ini tidak bisa dibatalkan.'),i),
+  [['Batal'],['Cadangkan dulu',()=>{exportDb();return false}],['Reset',async()=>{
+   if(i.value.trim().toUpperCase()!=='RESET'){toast('Ketik RESET untuk melanjutkan');return false}
+   try{
+    const refs=[];for(const c of [txc(),accc(),notec()]){const sn=await c.get();sn.docs.forEach(d=>refs.push(d.ref))}
+    let fail=0;
+    try{await runBatch(refs.map(r=>b=>b.delete(r)))}catch(e){const rs=await Promise.allSettled(refs.map(r=>r.delete()));fail=rs.filter(x=>x.status==='rejected').length}
+    await accc().doc('main').set({name:(ME.displayName||'Utama').split(' ')[0],ord:0});
+    cur='main';LS.set('cur',cur);scope='cur';mode=0;off=0;q='';render();
+    toast(fail?'Reset selesai, '+fail+' item gagal dihapus. Perbarui aturan Firebase lalu ulangi.':'Semua data sudah direset')
+   }catch(e){err(e);return false}},'d']])}
+
 /* ---------- PDF ---------- */
 function sharePdf(doc,name){const blob=doc.output('blob'),f=new File([blob],name,{type:'application/pdf'});
  (async()=>{try{if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:name});return}}catch(e){if(e&&e.name==='AbortError')return}
@@ -363,7 +379,7 @@ function calendar(){const n=new Date();cy=n.getFullYear();cm=n.getMonth();const 
 function drawer(){const items=[['\u{1F4CB}','Ringkasan',recap],['\u{1F4CA}','Akun Ringkasan',accRecap],['\u{1F9FE}','Transaksi-Semua Akun',()=>{scope='all';render()}],
  ['\u{1F465}','Akun',accounts],['\u{1F501}','Transfer',transfer],['\u{1F4C4}','Laporan-Semua Akun (PDF)',()=>pdfReport(true)],['\u{1F4D1}','Laporan Akun Ini (PDF)',()=>pdfReport(false)],
  ['\u{1F3F7}\uFE0F','Nama transaksi',names],['\u{1F4D3}','Buku catatan',notes],['\u{1F4C5}','Kalender',calendar],['\u{1F9EE}','Kalkulator Kas',calc],
- ['\u{1F4BE}','Cadangkan dan Pulihkan',backupMenu],['\u2699\uFE0F','Pengaturan',settings],['\u{1F5D1}\uFE0F','Transaksi yang dihapus',trash],['\u{1F6AA}','Keluar',()=>auth.signOut()]];
+ ['\u{1F4BE}','Cadangkan dan Pulihkan',backupMenu],['\u2699\uFE0F','Pengaturan',settings],['\u{1F5D1}\uFE0F','Transaksi yang dihapus',trash],['\u267B\uFE0F','Reset semua data',resetAll],['\u{1F6AA}','Keluar',()=>auth.signOut()]];
  const dr=h('div',{id:'dr',onclick:e=>{if(e.target===dr)dr.remove()}});
  const nav=h('nav',{},h('div',{class:'top'},'Buku Kas',h('small',{},ME.email)));
  items.forEach(([ic,l,f])=>nav.append(h('button',{class:'mi',onclick:()=>{dr.remove();f()}},ic+'  '+l)));
@@ -388,7 +404,7 @@ auth.onAuthStateChanged(async u=>{
   txc().orderBy('time').onSnapshot(s=>{TX=s.docs.map(d=>({i:d.id,...d.data()}));render()},err),
   notec().orderBy('time','desc').onSnapshot(s=>{NOTES=s.docs.map(d=>({id:d.id,...d.data()}));views=views.filter(v=>v.ov.isConnected);views.forEach(v=>v.draw())},err)
  ]});
-$('#hm').onclick=drawer;$('#nm').onclick=accounts;$('#av').onclick=settings;
+$('#pb').onclick=pdfDlg;$('#hm').onclick=drawer;$('#nm').onclick=accounts;$('#av').onclick=settings;
 $('#sb').onclick=()=>{const i=h('input',{placeholder:'Nama transaksi',value:q});modal('Cari transaksi',i,[['Batal'],['Cari',()=>{q=i.value.trim().toLowerCase();render()},'p']])};
 $('#fx').onclick=()=>{q='';render()};
 $('#bi').onclick=()=>txForm(null,true);$('#bo').onclick=()=>txForm(null,false);
